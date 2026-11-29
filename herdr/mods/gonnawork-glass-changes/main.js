@@ -12,6 +12,9 @@ const icon = (name) => `mods/${MOD}/${name}.svg`;
 const MAX_WATCHES = 6;
 const REPO_ROW = 32, ROW = 26;
 const WRITE_TIMEOUT = 120000; // commit hooks can be slow
+// A read of the repositories takes seconds; one still running after this no longer holds the panel.
+const STALE = 45000;
+const live = (task) => Date.now() < (task?.until ?? 0);
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -51,7 +54,7 @@ export default class Changes extends View {
   init(_props, cx) {
     this.repos = []; this.files = []; this.rows = []; this.diffWidth = 0; this.message = ""; this.handle = cx.focus_handle();
     this.selectedRoot = null; this.previewRevision = 0; this.collapsed = {}; this.watchers = new Map();
-    this.hover = null; this.pendingDiscard = null; this.busyLabel = null;
+    this.hover = null; this.pendingDiscard = null; this.loading = null; this.busy = null; this.visit = 0; this.runs = 0; this.applied = 0; this.previewing = null;
     try {
       const saved = JSON.parse(localStorage.getItem("collapsed-repositories") || "{}");
       if (saved && typeof saved === "object" && !Array.isArray(saved)) this.collapsed = saved;
@@ -108,6 +111,12 @@ export default class Changes extends View {
 
   close() { this.stopWatch(); }
 
+  // A task dropped with its copy never reaches its finally, so the deadline it set would hold
+  // the panel for good: past it the next refresh or write starts over. Nothing redraws when a
+  // deadline passes; the next tick or watch event does.
+  updating() { return live(this.loading); }
+  writing() { return live(this.busy); }
+
   repoKey(root) { return JSON.stringify([this.on ?? null, root]); }
   sectionKey(root, section) { return `${this.repoKey(root)}#${section}`; }
   isCollapsed(root) { return Boolean(this.collapsed[this.repoKey(root)]); }
@@ -128,7 +137,7 @@ export default class Changes extends View {
   }
 
   toggleRepo(root, cx) {
-    if (this.busy || this.context !== key()) return;
+    if (this.writing() || this.context !== key()) return;
     this.selectRepo(root);
     this.collapsed[this.repoKey(root)] = !this.isCollapsed(root);
     this.saveCollapsed(); cx.notify();
@@ -152,21 +161,28 @@ export default class Changes extends View {
 
   refresh(cx) {
     if (checking()) return;
-    if (this.loading || this.busy) { this.again = true; return; }
-    const { cwd, on } = location(), context = key();
-    if (context !== this.context) {
-      this.stopWatch(); this.previewRevision++;
+    const { cwd, on } = location(), context = key(), visiting = context !== this.context;
+    // A new folder never waits for a read of the old one.
+    if (this.writing() || (this.updating() && !visiting)) { this.again = true; return; }
+    if (visiting) {
+      this.stopWatch(); this.previewRevision++; this.loading = null; this.previewing = null; this.visit++;
       this.context = context; this.repos = []; this.files = []; this.open = null; this.selectedRoot = null; this.pendingDiscard = null;
       this.setLines([]); this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.closed = false;
     }
     if (!cwd) return;
-    this.loading = true; this.again = false;
+    // A run holds the panel until it ends or its deadline passes. Its results still land while
+    // the panel shows the same folder: a slow read is late, not lost, and the next one corrects it.
+    // Runs are numbered so a late one never replaces what a newer run already showed.
+    const run = { until: Date.now() + STALE }, visit = this.visit, seq = ++this.runs;
+    this.loading = run; this.again = false;
+    const owned = () => this.visit === visit && key() === context && seq > this.applied;
     cx.spawn(async (cx) => {
       try {
         const discovery = await discoverRepositories(exec, cwd, on);
-        if (key() !== context) return;
+        if (!owned()) return;
         const repos = await readRepositories(exec, discovery.repos, on);
-        if (key() !== context) return;
+        if (!owned()) return;
+        this.applied = seq;
         this.repos = repos; this.on = on; this.workspace = discovery.workspace;
         this.files = repos.flatMap((r) => r.files); this.error = null;
         if (!repos.some((r) => r.root === this.selectedRoot)) this.selectRepo(this.defaultRoot());
@@ -186,16 +202,36 @@ export default class Changes extends View {
           const selected = repos.find((r) => r.root === this.selectedRoot);
           this.open = (selected?.files[0] ?? this.files[0]).id;
         }
-        if (this.open) {
-          const id = this.open;
-          try { await this.load(id, context); }
-          catch { if (key() === context && this.open === id) this.setLines(["Cannot preview this diff (too large or unreadable)"]); }
-        }
-      } catch (e) { if (key() === context) this.error = String(e); }
+        if (this.open) this.preview(this.open, context, cx);
+      } catch (e) { if (owned()) this.error = String(e); }
       finally {
-        this.loading = false; cx.notify();
-        if (this.again || key() !== this.context) this.refresh(cx);
+        // A run that lost the panel leaves it to the one that took over.
+        if (this.loading === run) {
+          this.loading = null; cx.notify();
+          if (this.again || key() !== this.context) this.refresh(cx);
+        }
       }
+    });
+  }
+
+  // The diff loads on its own task, so a slow or stuck read never holds the list. One read per
+  // file at a time: a refresh during it asks for one more when it ends. A click starts over.
+  preview(id, context, cx, { restart = false } = {}) {
+    if (!restart && this.previewing?.id === id && live(this.previewing)) { this.previewing.again = true; return; }
+    const job = { id, until: Date.now() + STALE, again: false };
+    this.previewing = job;
+    cx.spawn(async (cx) => {
+      // `load` takes its revision before its first await, so this is the one it checks against.
+      const loading = this.load(id, context), revision = this.previewRevision;
+      try { await loading; }
+      catch { if (key() === context && this.open === id && this.previewRevision === revision) this.setLines(["Cannot preview this diff (too large or unreadable)"]); }
+      finally {
+        if (this.previewing === job) {
+          this.previewing = null;
+          if (job.again && key() === context && this.open === id) this.preview(id, context, cx);
+        }
+      }
+      cx.notify();
     });
   }
 
@@ -229,28 +265,25 @@ export default class Changes extends View {
   }
 
   pick(id, cx) {
-    if (this.busy || this.context !== key()) return;
+    if (this.writing() || this.context !== key()) return;
     const file = this.files.find((f) => f.id === id);
     if (!file) return;
     this.selectRepo(file.root); this.previewRevision++;
     this.open = this.open === id ? null : id; this.setLines([]); this.note = null;
     this.closed = !this.open;
-    const context = this.context;
-    if (this.open) cx.spawn(async (cx) => {
-      try { await this.load(id, context); }
-      catch (e) { if (key() === context && this.open === id) this.note = `Cannot preview this diff (too large or unreadable): ${e}`; }
-      cx.notify();
-    });
+    if (this.open) this.preview(id, this.context, cx, { restart: true });
     cx.notify();
   }
 
   // Runs git write commands one after another in `repo`, then reloads.
   // Paths are literal: a file named `*.js` never matches other files.
   git(repo, steps, cx, { label, failure, done } = {}) {
-    if (!repo || !steps.length || this.busy || this.context !== key()) return;
+    if (!repo || !steps.length || this.writing() || this.context !== key()) return;
     const root = repo.root, on = this.on, context = this.context;
     this.selectRepo(root);
-    this.busy = true; this.busyLabel = label ?? null; this.note = null;
+    // Each step may use its whole timeout before the write counts as lost.
+    const write = { until: Date.now() + steps.length * WRITE_TIMEOUT + STALE, label };
+    this.busy = write; this.note = null;
     cx.spawn(async (cx) => {
       try {
         for (const args of steps) {
@@ -259,7 +292,10 @@ export default class Changes extends View {
         }
         if (key() === context) done?.();
       } catch (e) { if (key() === context) this.note = `${failure ?? "Git failed"}: ${e?.message ?? e}`; }
-      finally { this.busy = false; this.busyLabel = null; this.refresh(cx); cx.notify(); }
+      finally {
+        if (this.busy === write) this.busy = null;
+        this.refresh(cx); cx.notify();
+      }
     });
     cx.notify();
   }
@@ -285,7 +321,7 @@ export default class Changes extends View {
 
   // Discarding loses work, so it always asks first (the shipped confirm dialog).
   askDiscard(repo, files) {
-    if (this.busy || this.context !== key()) return;
+    if (this.writing() || this.context !== key()) return;
     files = files.filter((f) => f.section === "unstaged" && !f.conflict);
     if (!files.length) return;
     this.pendingDiscard = { context: this.context, root: repo.root, files: files.map(({ path, fresh }) => ({ path, fresh })) };
@@ -315,7 +351,7 @@ export default class Changes extends View {
   // Commits the index only: nothing is added for you.
   commit(cx) {
     const repo = this.repos.find((r) => r.root === this.selectedRoot);
-    if (!this.message.trim() || !repo?.staged.length || repo.error || this.busy || this.context !== key()) return;
+    if (!this.message.trim() || !repo?.staged.length || repo.error || this.writing() || this.context !== key()) return;
     const message = this.message.trim();
     this.git(repo, [["commit", "-q", "-m", message]], cx, {
       label: "Committing…", failure: "Commit failed",
@@ -428,13 +464,13 @@ export default class Changes extends View {
     if (key() !== this.context) this.refresh(cx);
     const t = theme(), add = total(this.files, "add"), del = total(this.files, "del");
     const selected = this.repos.find((r) => r.root === this.selectedRoot), openFile = this.files.find((f) => f.id === this.open);
-    const enabled = Boolean(this.message.trim() && selected?.staged.length && !selected.error && !this.busy && this.context === key());
+    const enabled = Boolean(this.message.trim() && selected?.staged.length && !selected.error && !this.writing() && this.context === key());
     const rows = this.repos.flatMap((repo) => this.repoRows(repo, t)), list = rows.map((r) => r.el);
     const listHeight = rows.reduce((n, r) => n + r.h, 0) + 12;
     const allFolded = this.repos.length > 0 && this.repos.every((r) => this.isCollapsed(r.root));
     const totalFiles = this.repos.reduce((n, r) => n + r.totalFiles, 0);
     const worktrees = this.repos.filter((r) => r.linked).length;
-    const summary = `${plural(this.repos.length - worktrees, "repository", "repositories")}${worktrees ? ` · ${plural(worktrees, "worktree")}` : ""}${this.loading ? " · Updating…" : ""}`;
+    const summary = `${plural(this.repos.length - worktrees, "repository", "repositories")}${worktrees ? ` · ${plural(worktrees, "worktree")}` : ""}${this.updating() ? " · Updating…" : ""}`;
     return v_flex().id("changes").size_full().min_h(0).rounded(10).overflow_hidden().bg(panelGlass()).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
@@ -451,7 +487,7 @@ export default class Changes extends View {
       // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
       .child(div().flex_1().min_h(44).max_h(Math.max(44, listHeight)).relative().border_b(1).border_color(t.border)
         .child(v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(6).children(list)
-          .when(!list.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.loading ? "Loading repositories…" : location().cwd ? "No Git repositories in this folder or its immediate subfolders" : "No folder"))))
+          .when(!list.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.updating() ? "Loading repositories…" : location().cwd ? "No Git repositories in this folder or its immediate subfolders" : "No folder"))))
         .child(Scrollbar.vertical("changes-list").absolute().inset_0()))
       .when(Boolean(openFile), (e) => e.child(h_flex().h(28).flex_none().px(12).gap(6).items_center().text_size(11).text_color(t.muted)
         .child(div().flex_1().min_w(0).truncate().child(openFile ? `${repoName(openFile.root)} · ${openFile.path}` : ""))
@@ -469,6 +505,6 @@ export default class Changes extends View {
         .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)))
         .child(div().id("commit").h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12)
           .tooltip(selected?.staged.length ? "Commit staged changes" : "Stage changes first").when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx))
-          .child(this.busyLabel ?? (this.busy ? "Working…" : "Commit"))));
+          .child(this.writing() ? this.busy.label ?? "Working…" : "Commit")));
   }
 }
