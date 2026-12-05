@@ -111,10 +111,9 @@ export default class Agents extends View {
 
   ccKids(root, parent) {
     const list = this.cc?.[root] ?? [];
-    const ids = new Set(list.map((s) => s.id));
     const program = agents().find((a) => a.address === root)?.program;
-    return list.filter((s) => ((s.parent && ids.has(s.parent)) ? s.parent : null) === parent).map((s) => ({
-      t: { address: `cc:${root}:${s.id}`, virtual: true, name: s.description, template: s.type, program, status: s.running ? "working" : "idle", state: "live" },
+    return list.filter((s) => s.parent === parent).map((s) => ({
+      t: { address: `cc:${root}:${s.id}`, virtual: true, name: s.description, template: s.type, program, status: s.running ? "working" : "idle" },
       below: (lead) => this.lines(this.ccKids(root, s.id), lead),
     }));
   }

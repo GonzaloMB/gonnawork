@@ -49,7 +49,7 @@ export default class Changes extends View {
     this.repos = []; this.files = []; this.rows = []; this.diffWidth = 0; this.message = ""; this.handle = cx.focus_handle();
     this.selectedRoot = null; this.previewRevision = 0; this.collapsed = {}; this.watchers = new Map();
     this.hover = null; this.pendingDiscard = null; this.loading = null; this.busy = null; this.visit = 0; this.runs = 0; this.applied = 0; this.previewing = null;
-    this.split = new Split("split-changes-list", { min: LIST_MIN, grows: "down" }); this.heights = { list: 0, diff: 0 };
+    this.split = new Split("split-changes-list", { min: LIST_MIN, growsDown: true }); this.diffHeight = 0;
     try {
       const saved = JSON.parse(localStorage.getItem("collapsed-repositories") || "{}");
       if (saved && typeof saved === "object" && !Array.isArray(saved)) this.collapsed = saved;
@@ -442,9 +442,7 @@ export default class Changes extends View {
     const worktrees = this.repos.filter((r) => r.linked).length;
     const summary = `${plural(this.repos.length - worktrees, "repository", "repositories")}${worktrees ? ` · ${plural(worktrees, "worktree")}` : ""}${this.updating() ? " · Updating…" : ""}`;
     return v_flex().id("changes").size_full().min_h(0).rounded(10).overflow_hidden().bg(panelGlass()).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
-      .on_window_mouse_move((e, cx) => this.split.move(e, cx))
-      .on_window_mouse_up("left", (_e, cx) => this.split.release(cx))
-      .when(this.split.drag !== null, (e) => e.cursor_row_resize())
+      .map((e) => this.split.host(e))
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       })
@@ -457,20 +455,17 @@ export default class Changes extends View {
         .child(div().id("fold-repositories").px(5).py(2).rounded(4).text_size(11).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.foldAll(!allFolded, cx)).child(allFolded ? "Expand all" : "Collapse all"))))
       .when(Boolean(this.error), (e) => e.child(div().px(12).py(6).text_size(11).text_color(t.ansi1).child(this.error)))
-      .child(div().id("changes-top").relative().min_h(LIST_MIN)
-        .when(this.split.size === null, (e) => e.flex_1().max_h(Math.max(LIST_MIN, listHeight)))
-        .when(this.split.size !== null, (e) => e.h(this.split.size).flex_shrink(1))
-        .on_size_change((size) => { this.heights.list = size.height; })
+      .child(this.split.pane(div().id("changes-top").relative(), (e) => e.flex_1().max_h(Math.max(LIST_MIN, listHeight)))
         .child(v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(6).children(list)
           .when(!list.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.updating() ? "Loading repositories…" : location().cwd ? "No Git repositories in this folder or its immediate subfolders" : "No folder"))))
         .child(Scrollbar.vertical("changes-list").absolute().inset_0()))
-      .child(this.split.handle(t, "changes-split", (e, cx) => this.split.press(e, cx, this.heights.list, this.heights.diff - DIFF_MIN)))
+      .child(this.split.handle(t, "changes-split", () => this.diffHeight - DIFF_MIN))
       .when(Boolean(openFile), (e) => e.child(h_flex().h(28).flex_none().px(12).gap(6).items_center().text_size(11).text_color(t.muted)
         .child(div().flex_1().min_w(0).truncate().child(openFile ? `${repoName(openFile.root)} · ${openFile.path}` : ""))
         .child(div().flex_none().px(5).rounded(4).bg(openFile?.section === "staged" ? t.accent + "2e" : t.raised).text_size(10)
           .text_color(openFile?.section === "staged" ? t.accent : t.dim).child(openFile?.section === "staged" ? "Staged" : "Working tree"))))
       .child(div().id("changes-diff-pane").flex_1().min_h(DIFF_MIN).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(11)
-        .on_size_change((size) => { this.heights.diff = size.height; })
+        .on_size_change((size) => { this.diffHeight = size.height; })
         .child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
           .child(div().w_full().min_w(this.diffWidth).h_full().child(v_virtual_list("changes-diff", this.rows.length, 20, (i) => String(i),
             (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t))).size_full())))

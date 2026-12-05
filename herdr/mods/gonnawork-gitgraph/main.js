@@ -108,8 +108,7 @@ export default class GitGraph extends View {
     this.token = 0;
     this.scroll = 0;
     this.bodyH = 300;
-    this.split = new Split("split-git-detail", { min: DETAIL_MIN, grows: "up" });
-    this.detailH = DETAIL;
+    this.split = new Split("split-git-detail", { min: DETAIL_MIN, growsDown: false });
     this.size = { width: 368, height: 600 };
     this.selected = null;
     this.show = null;
@@ -297,9 +296,7 @@ export default class GitGraph extends View {
     const root = v_flex().id("gitgraph-root").relative().size_full().min_h(0).rounded(10).overflow_hidden()
       .bg(panelGlass()).border_1().border_color("#ffffff12").text_color(t.foreground).text_size(12)
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
-      .on_window_mouse_move((e, cx) => this.split.move(e, cx))
-      .on_window_mouse_up("left", (_e, cx) => this.split.release(cx))
-      .when(this.split.drag !== null, (el) => el.cursor_row_resize())
+      .map((el) => this.split.host(el))
       .child(this.toolbar(t, loading))
       .when(Boolean(this.note), (el) => el.child(div().mx(10).mb(6).px(8).py(4).rounded(6).text_size(11)
         .bg((this.note.ok ? C.green : C.red) + "10").text_color(this.note.ok ? C.green : C.red).child(this.note.text)));
@@ -307,7 +304,7 @@ export default class GitGraph extends View {
     if (empty) return root.child(div().flex_1().flex().items_center().justify_center().text_color(t.dim).child(empty)).when(Boolean(this.menu), (el) => el.child(this.menuView(t)));
     return root.child(this.columns(t)).child(this.body(t))
       .when(Boolean(this.selected), (el) => el
-        .child(this.split.handle(t, "gg-split", (e, cx) => this.split.press(e, cx, this.detailH, this.bodyH - HISTORY_MIN)))
+        .child(this.split.handle(t, "gg-split", () => this.bodyH - HISTORY_MIN))
         .child(this.detail(t)))
       .when(Boolean(this.menu), (el) => el.child(this.menuView(t)));
   }
@@ -472,8 +469,7 @@ export default class GitGraph extends View {
   detail(t) {
     const r = this.rows.find((x) => x.hash === this.selected);
     const mono = settings().font_family || settings().font || "JetBrains Mono";
-    return v_flex().id("gg-detail").h(this.split.size ?? DETAIL).min_h(DETAIL_MIN).flex_shrink(1).bg("#00000059")
-      .on_size_change((size) => { this.detailH = size.height; })
+    return this.split.pane(v_flex().id("gg-detail"), (el) => el.h(DETAIL).flex_shrink(1)).bg("#00000059")
       .child(h_flex().h(30).flex_none().px(10).gap(8).items_center()
         .child(div().flex_none().font_family(mono).text_size(11).text_color(C.yellow).child(this.selected.slice(0, 10)))
         .child(div().flex_1().min_w(0).truncate().font_medium().child(r?.subject ?? ""))

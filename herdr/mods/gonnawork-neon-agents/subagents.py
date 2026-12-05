@@ -3,7 +3,7 @@ import glob, json, os, re, sys, time
 home, out, now = sys.argv[1], {}, time.time()
 LINGER = 5
 STALE = 900
-RESUMED = 2
+RESUME_GAP = 2
 
 CONFIGS = [c for c in dict.fromkeys([os.path.join(home, ".claude"), *sorted(glob.glob(os.path.join(home, ".claude-*"))),
                                      os.environ.get("CLAUDE_CONFIG_DIR")])
@@ -39,14 +39,14 @@ for spec in sys.argv[2:]:
         log = os.path.join(sdir, f"agent-{aid}.jsonl")
         try:
             meta = json.load(open(os.path.join(sdir, f)))
-            written = os.path.getmtime(os.path.join(sdir, f))
+            meta_mtime = os.path.getmtime(os.path.join(sdir, f))
         except Exception: continue
-        mtime = os.path.getmtime(log) if os.path.exists(log) else written
-        done = bool(meta.get("finished")) and mtime - written < RESUMED
-        if now - mtime > (LINGER if done else STALE): continue
+        log_mtime = os.path.getmtime(log) if os.path.exists(log) else meta_mtime
+        done = bool(meta.get("finished")) and log_mtime - meta_mtime < RESUME_GAP
+        if now - log_mtime > (LINGER if done else STALE): continue
         agents.append({"id": aid, "description": meta.get("description") or meta.get("agentType") or aid,
                        "type": meta.get("agentType"), "running": not done, "depth": meta.get("spawnDepth", 1),
-                       "tool": meta.get("toolUseId"), "log": log, "started": os.path.getctime(log) if os.path.exists(log) else mtime})
+                       "tool": meta.get("toolUseId"), "log": log, "started": os.path.getctime(log) if os.path.exists(log) else log_mtime})
     for a in agents:
         a["parent"] = None
         if a["depth"] > 1 and a["tool"]:
