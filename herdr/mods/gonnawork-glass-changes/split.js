@@ -1,4 +1,7 @@
 import { div } from "gpui-kit";
+import { settings } from "herdr";
+
+export const unzoomed = (windowPx) => windowPx / (Number(settings().zoom) || 1);
 
 const read = (key) => {
   const saved = Number(localStorage.getItem(key));
@@ -30,7 +33,7 @@ export class Split {
   move(event, cx) {
     if (!this.drag) return;
     if (event.pressed_button !== "left") return this.release(cx);
-    const travel = (event.position.y - this.drag.y) * this.direction;
+    const travel = unzoomed(event.position.y - this.drag.y) * this.direction;
     if (!this.drag.moved && Math.abs(travel) < 2) return;
     this.drag.moved = true;
     const next = Math.round(Math.min(this.drag.max, Math.max(this.min, this.drag.from + travel)));
@@ -56,7 +59,7 @@ export class Split {
   pane(el, auto) {
     return el.min_h(this.min)
       .map((x) => (this.size === null ? auto(x) : x.h(this.size).flex_shrink(1)))
-      .on_size_change((size) => { this.height = size.height; });
+      .on_size_change((size) => { this.height = unzoomed(size.height); });
   }
 
   handle(t, id, room) {

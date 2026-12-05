@@ -1,7 +1,7 @@
 import { View, div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, settings, home, layout } from "herdr";
-import { Split } from "./split.js";
+import { Split, unzoomed } from "./split.js";
 
 const panelGlass = () => (layout()?.window_blur ? "#16181ddb" : "#14161ba6");
 
@@ -304,7 +304,7 @@ export default class GitGraph extends View {
     if (empty) return root.child(div().flex_1().flex().items_center().justify_center().text_color(t.dim).child(empty)).when(Boolean(this.menu), (el) => el.child(this.menuView(t)));
     return root.child(this.columns(t)).child(this.body(t))
       .when(Boolean(this.selected), (el) => el
-        .child(this.split.handle(t, "gg-split", () => this.bodyH - HISTORY_MIN))
+        .child(this.split.handle(t, "gg-split", () => unzoomed(this.bodyH) - HISTORY_MIN))
         .child(this.detail(t)))
       .when(Boolean(this.menu), (el) => el.child(this.menuView(t)));
   }

@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, checking, openOverlay, nextCommand, layout } from "herdr";
 import { READ, discoverRepositories, readRepositories, repoName } from "./repositories.js";
-import { Split } from "./split.js";
+import { Split, unzoomed } from "./split.js";
 
 const panelGlass = () => (layout()?.window_blur ? "#16181ddb" : "#14161ba6");
 
@@ -465,14 +465,14 @@ export default class Changes extends View {
         .child(div().flex_none().px(5).rounded(4).bg(openFile?.section === "staged" ? t.accent + "2e" : t.raised).text_size(10)
           .text_color(openFile?.section === "staged" ? t.accent : t.dim).child(openFile?.section === "staged" ? "Staged" : "Working tree"))))
       .child(div().id("changes-diff-pane").flex_1().min_h(DIFF_MIN).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(11)
-        .on_size_change((size) => { this.diffHeight = size.height; })
+        .on_size_change((size) => { this.diffHeight = unzoomed(size.height); })
         .child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
           .child(div().w_full().min_w(this.diffWidth).h_full().child(v_virtual_list("changes-diff", this.rows.length, 20, (i) => String(i),
             (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t))).size_full())))
         .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
         .when(!this.open && this.files.length > 0, (e) => e.child(div().absolute().top(6).px(12).text_color(t.dim).child("Select a file to view its changes"))))
       .when(Boolean(this.note), (e) => e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note)))
-      .child(div().px(12).py(6).text_size(11).text_color(selected?.staged.length ? t.muted : t.dim).truncate().child(this.commitHint(selected)))
+      .child(div().flex_none().px(12).py(6).text_size(11).text_color(selected?.staged.length ? t.muted : t.dim).truncate().child(this.commitHint(selected)))
       .child(h_flex().flex_none().p(10).gap(8).border_t(1).border_color(t.border)
         .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)))
         .child(div().id("commit").h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12)
