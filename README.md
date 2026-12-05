@@ -98,6 +98,7 @@ Source control like VS Code's:
 - **Each checkout is its own group**: the repo and its linked worktrees, or every repo directly inside a folder of projects.
 - **Staged Changes** and **Changes** lists. Stage, unstage or discard a file or a whole list. Discard asks first and never touches staged work.
 - **Click a file** for its diff: staged files against `HEAD`, the rest against what's staged.
+- **Drag the bar** between the list and the diff to give either one more room. The size is remembered; double-click the bar to go back to the automatic split.
 - **Commit** takes only what's staged (it never runs `git add -A` for you). It waits up to 2 minutes for slow commit hooks.
 
 ### Git
@@ -112,7 +113,7 @@ A read-only history of the repo you're in, drawn like VS Code's Git Graph:
 - **Repo**: the repos open in the space's panes, the focused one first. From a folder of projects (one level above them), it lists the repos inside.
 - **Branches**: filter the history to one branch, with search. It only filters; it never checks anything out.
 - **Show Remote Branches** toggles remote branches.
-- **Click a commit** to see its message and changed files.
+- **Click a commit** to see its message and changed files. Drag the bar above them to make that view taller or shorter; double-click it to reset.
 - **⇣ Fetch** fetches all remotes. That's the only action that changes anything.
 - Follows `cd` and checkouts as they happen.
 
@@ -165,7 +166,7 @@ Everything listening on a TCP port, and a quick way to stop or restart it:
 
 <p align="center"><img src="screenshots/agents-tree.jpg" alt="Agents list: a Claude Code session with seven sub-agents in a tree, four still working" width="300"></p>
 
-Claude Code's sub-agents (its Agent/Task tool) run inside the main process, so Herdr doesn't see them. The `gonnawork-neon-agents` mod reads them from the session's transcripts and shows them **as a tree under the session that started them**: a spinner while they work, a dot once they're done, nested when a sub-agent starts others. Click one to follow it in a window: its prompt, every tool call with its answer, and its report to the parent.
+Claude Code's sub-agents (its Agent/Task tool) run inside the main process, so Herdr doesn't see them. The `gonnawork-neon-agents` mod reads them from the session's transcripts and shows them **as a tree under the session that started them**: a spinner while they work, a dot once they're done, nested when a sub-agent starts others. The rows are there to watch: to open one, use Claude Code's own agent list inside the session.
 
 ### The mods
 
