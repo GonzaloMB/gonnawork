@@ -166,7 +166,7 @@ Everything listening on a TCP port, and a quick way to stop or restart it:
 
 <p align="center"><img src="screenshots/agents-tree.jpg" alt="Agents list: a Claude Code session with seven sub-agents in a tree, four still working" width="300"></p>
 
-Claude Code's sub-agents (its Agent/Task tool) run inside the main process, so Herdr doesn't see them. The `gonnawork-neon-agents` mod reads them from the session's transcripts and shows them **as a tree under the session that started them**: a spinner while they work, a dot once they're done, nested when a sub-agent starts others. The rows are there to watch: to open one, use Claude Code's own agent list inside the session.
+Claude Code's sub-agents (its Agent/Task tool) run inside the main process, so Herdr doesn't see them. The `gonnawork-neon-agents` mod reads them from the session's transcripts and shows them **as a tree under the session that started them**: a spinner while they work, a dot once they're done (they leave the list a few seconds later), nested when a sub-agent starts others. The rows are there to watch: to open one, use Claude Code's own agent list inside the session.
 
 ### The mods
 
