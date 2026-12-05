@@ -1,13 +1,8 @@
-// Git history of the repos open in the shown space, with colored lanes like VS Code's
-// Git Graph. Read only: the only thing that changes anything is Fetch (remote branches).
-// Rows are virtualized by hand (gpui's virtual lists didn't paint inside this panel).
-
 import { View, div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, settings, home, layout } from "herdr";
+import { Split } from "./split.js";
 
-// Panels are glass. Over real blur (the layout's window_blur) a light window behind them
-// would wash the text out, so the glass is denser there.
 const panelGlass = () => (layout()?.window_blur ? "#16181ddb" : "#14161ba6");
 
 const LANES = ["#0a84ff", "#ff375f", "#30d158", "#ff9f0a", "#bf5af2", "#64d2ff", "#ffd60a", "#5e5ce6", "#ff453a", "#ac8e68"];
@@ -16,6 +11,7 @@ const laneX = (i) => PAD + i * LANE;
 const color = (i) => LANES[i % LANES.length];
 const C = { cyan: "#64d2ff", green: "#30d158", yellow: "#ffd60a", red: "#ff453a" };
 const STALE = 45000, FETCH_STALE = 150000;
+const DETAIL = 240, DETAIL_MIN = 90, HISTORY_MIN = 96;
 
 function layoutGraph(commits) {
   let lanes = [], width = 1;
@@ -49,8 +45,6 @@ function tilde(p) {
   return p.startsWith(h + "/") ? "~" + p.slice(h.length) : p;
 }
 
-// %D: "HEAD -> main, origin/main, tag: v1". A local branch and its remote copies on the
-// same commit become one chip: the branch, then its remotes.
 function parseRefs(text, remotes) {
   const out = [];
   const locals = new Map();
@@ -73,20 +67,16 @@ function parseRefs(text, remotes) {
     if (local) local.remotes.push(r.remote);
     else out.push({ kind: "remote", name: r.full, head: false, remotes: [] });
   }
-  // HEAD's own chip first.
   return out.sort((a, b) => Number(b.head) - Number(a.head));
 }
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 
-// The repositories in the direct children of `dir`: clones inside a repo (gitignored
-// checkouts, submodules), or the projects in a folder like ~/code. Not deeper.
 async function childRepos(dir, on) {
   const sub = await exec("sh", ["-c", 'find "$1" -mindepth 2 -maxdepth 2 -name .git 2>/dev/null | sort | head -60', "sh", dir], { on, timeout: 10000 });
   return sub.stdout.split("\n").filter(Boolean).map((g) => g.replace(/\/\.git$/, ""));
 }
 
-// The main checkout of the repository at `root`: `root` itself unless it is a linked worktree.
 async function mainCheckout(root, on) {
   const r = await exec("git", [...GIT, "worktree", "list", "--porcelain"], { cwd: root, on, timeout: 10000 });
   return (r.code === 0 && /^worktree (.+)$/m.exec(r.stdout)?.[1]) || root;
@@ -112,12 +102,14 @@ export default class GitGraph extends View {
     this.headBranch = null;
     this.headTrack = "";
     this.loaded = false;
-    this.state = "searching"; // searching | none | norepo | ready
+    this.state = "searching";
     this.busy = { discover: 0, refresh: 0, fetch: 0 };
     this.again = { discover: false, refresh: false };
     this.token = 0;
     this.scroll = 0;
     this.bodyH = 300;
+    this.split = new Split("split-git-detail", { min: DETAIL_MIN, grows: "up" });
+    this.detailH = DETAIL;
     this.size = { width: 368, height: 600 };
     this.selected = null;
     this.show = null;
@@ -136,8 +128,6 @@ export default class GitGraph extends View {
     return exec("git", [...GIT, ...args], { cwd: this.repo, on: this.on, ...opts });
   }
 
-  // One run at a time per job; a call during a run repeats it once at the end.
-  // A run older than `stale` counts as lost so the flag can't block forever.
   guard(name, cx, job, stale = STALE) {
     if (this.busy[name] && Date.now() - this.busy[name] < stale) { this.again[name] = true; return; }
     this.busy[name] = Date.now();
@@ -188,7 +178,6 @@ export default class GitGraph extends View {
           const root = r.code === 0 ? r.stdout.trim() : "";
           if (root && !found.some((x) => x.root === root)) {
             found.push({ root, focused: i === 0 && d === first });
-            // The repos cloned inside it; a linked worktree has none: its main checkout's.
             await scan(root);
             await scan(await mainCheckout(root, on));
           }
@@ -308,13 +297,18 @@ export default class GitGraph extends View {
     const root = v_flex().id("gitgraph-root").relative().size_full().min_h(0).rounded(10).overflow_hidden()
       .bg(panelGlass()).border_1().border_color("#ffffff12").text_color(t.foreground).text_size(12)
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
+      .on_window_mouse_move((e, cx) => this.split.move(e, cx))
+      .on_window_mouse_up("left", (_e, cx) => this.split.release(cx))
+      .when(this.split.drag !== null, (el) => el.cursor_row_resize())
       .child(this.toolbar(t, loading))
       .when(Boolean(this.note), (el) => el.child(div().mx(10).mb(6).px(8).py(4).rounded(6).text_size(11)
         .bg((this.note.ok ? C.green : C.red) + "10").text_color(this.note.ok ? C.green : C.red).child(this.note.text)));
     const empty = this.emptyText();
     if (empty) return root.child(div().flex_1().flex().items_center().justify_center().text_color(t.dim).child(empty)).when(Boolean(this.menu), (el) => el.child(this.menuView(t)));
     return root.child(this.columns(t)).child(this.body(t))
-      .when(Boolean(this.selected), (el) => el.child(this.detail(t)))
+      .when(Boolean(this.selected), (el) => el
+        .child(this.split.handle(t, "gg-split", (e, cx) => this.split.press(e, cx, this.detailH, this.bodyH - HISTORY_MIN)))
+        .child(this.detail(t)))
       .when(Boolean(this.menu), (el) => el.child(this.menuView(t)));
   }
 
@@ -333,7 +327,6 @@ export default class GitGraph extends View {
     return this.knownBranch();
   }
 
-  // While git answers: the branch Herdr already knows for a pane in this repo.
   knownBranch() {
     if (!this.repo) return null;
     return panes().find((p) => p.cwd && (p.cwd === this.repo || p.cwd.startsWith(this.repo + "/")) && p.branch)?.branch ?? null;
@@ -411,7 +404,7 @@ export default class GitGraph extends View {
     const visible = this.rows.slice(first, first + count);
     const thumbH = total > this.bodyH ? Math.max(24, this.bodyH * this.bodyH / total) : 0;
     const thumbTop = max ? (this.bodyH - thumbH) * this.scroll / max : 0;
-    return div().id("gg-body").relative().flex_1().min_h(0).overflow_hidden()
+    return div().id("gg-body").relative().flex_1().min_h(this.selected ? HISTORY_MIN : 0).overflow_hidden()
       .on_size_change((size, cx) => { if (Math.abs(size.height - this.bodyH) >= 1) { this.bodyH = size.height; cx.notify(); } })
       .on_scroll_wheel((e, cx) => {
         const next = Math.min(max, Math.max(0, this.scroll - e.delta.y));
@@ -479,7 +472,8 @@ export default class GitGraph extends View {
   detail(t) {
     const r = this.rows.find((x) => x.hash === this.selected);
     const mono = settings().font_family || settings().font || "JetBrains Mono";
-    return v_flex().h(240).flex_none().bg("#00000059").border_t(1).border_color("#ffffff14")
+    return v_flex().id("gg-detail").h(this.split.size ?? DETAIL).min_h(DETAIL_MIN).flex_shrink(1).bg("#00000059")
+      .on_size_change((size) => { this.detailH = size.height; })
       .child(h_flex().h(30).flex_none().px(10).gap(8).items_center()
         .child(div().flex_none().font_family(mono).text_size(11).text_color(C.yellow).child(this.selected.slice(0, 10)))
         .child(div().flex_1().min_w(0).truncate().font_medium().child(r?.subject ?? ""))
