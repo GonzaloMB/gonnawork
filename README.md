@@ -12,7 +12,7 @@ cd ~/gonnawork
 ./install.sh
 ```
 
-It installs the Brewfile, links the dotfiles, sets up Herdr, Colima and Claude Code, and switches Herdr to the `gonnawork-neon-blur` layout. Open Herdr once first (it creates its config folder on first launch), or run `./install.sh herdr` afterwards.
+It installs the Brewfile, links the dotfiles, sets up Herdr, Colima and Claude Code, and switches Herdr to the `gonnawork-neon-blur` layout. At the end it offers the recommended [Claude Code mods](#recommended-claude-code-mods). Open Herdr once first (it creates its config folder on first launch), or run `./install.sh herdr` afterwards.
 
 Or install only some parts:
 
@@ -22,6 +22,7 @@ Or install only some parts:
 ./install.sh herdr       # Herdr layouts, theme, background and mods
 ./install.sh colima      # Docker VM config, then run `colima start`
 ./install.sh claude      # merge claude/settings.json into ~/.claude/settings.json
+./install.sh mods        # install or update the recommended Claude Code mods
 ```
 
 **Nothing gets overwritten silently.** Anything the installer replaces is kept next to it as `<file>.backup-<date>` (old Herdr mods go to `~/.config/herdr-app/backups/`, so Herdr doesn't load them), and running it again changes nothing. Dotfiles are symlinks to this repo, so `git pull` updates them. Put machine-specific things (tokens, work paths) in `~/.zshrc.local`: it's loaded but never part of the repo.
@@ -202,6 +203,46 @@ curl -fsSL https://raw.githubusercontent.com/GonzaloMB/claude-multi/main/install
 ```
 
 With it installed, the **Stats** panel shows every account's limits (the screenshot above has three).
+
+## Recommended Claude Code mods
+
+Three small mods that go well with a day of coding with agents. Each lives in its own repo, never calls the model and spends no credits.
+
+```sh
+./install.sh mods
+```
+
+Run it again to update them. Or install one at a time from inside Claude Code with the line under each.
+
+### claude-progress
+
+[**claude-progress**](https://github.com/GonzaloMB/claude-progress) puts a progress bar above the prompt while Claude works: exact when there is a task list, an estimate from your usual pace when there is none.
+
+```
+/plugin install progress --marketplace GonzaloMB/claude-progress
+```
+
+<p align="center"><img src="https://raw.githubusercontent.com/GonzaloMB/claude-progress/main/assets/progress.png" alt="claude-progress: a progress bar above the Claude Code prompt" width="640"></p>
+
+### claude-thumbnails
+
+[**claude-thumbnails**](https://github.com/GonzaloMB/claude-thumbnails) shows a card for every image you attach, before and after you send it, and shrinks the cards when a long prompt takes the room.
+
+```
+/plugin install thumbnails --marketplace GonzaloMB/claude-thumbnails
+```
+
+<p align="center"><img src="https://raw.githubusercontent.com/GonzaloMB/claude-thumbnails/main/assets/before-sending.png" alt="claude-thumbnails: preview cards of three attached images" width="640"></p>
+
+### claude-paste
+
+[**claude-paste**](https://github.com/GonzaloMB/claude-paste) opens a `[Pasted text]` block in a side panel, so you can fix it before sending.
+
+```
+/plugin install paste --marketplace GonzaloMB/claude-paste
+```
+
+<p align="center"><img src="https://raw.githubusercontent.com/GonzaloMB/claude-paste/main/assets/panel.png" alt="claude-paste: a pasted block open in a side panel" width="640"></p>
 
 ## Credits and license
 
