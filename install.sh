@@ -1,23 +1,22 @@
 #!/usr/bin/env bash
-# gonnawork installer: ./install.sh [all|brew|dotfiles|herdr|colima|claude]...
-# Safe to run again. Anything it would replace is moved to <file>.backup-<time> first.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 HERDR="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 GHOSTTY_DIR="$HOME/Library/Application Support/com.mitchellh.ghostty"
+CLAUDE_MODS=(progress thumbnails paste)
+CLAUDE_MULTI="curl -fsSL https://raw.githubusercontent.com/GonzaloMB/claude-multi/main/install.sh | zsh"
+TARGETS="all, brew, dotfiles, herdr, colima, claude, mods"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
 
-# Moves an existing file aside unless it already is what we're installing.
 backup() {
   local dest=$1 kept
   if [[ -L $dest || -e $dest ]]; then
     kept="$dest.backup-$STAMP"
-    # Herdr loads every folder in mods/, so old mods are kept outside it.
     if [[ $dest == "$HERDR/mods/"* ]]; then
       mkdir -p "$HERDR/backups"
       kept="$HERDR/backups/$(basename "$dest").backup-$STAMP"
@@ -27,7 +26,6 @@ backup() {
   fi
 }
 
-# Symlinks a repo file into place, so `git pull` updates it.
 link() {
   local src="$REPO/$1" dest=$2
   mkdir -p "$(dirname "$dest")"
@@ -37,7 +35,6 @@ link() {
   say "linked $dest"
 }
 
-# Copies a file or folder into place (for apps that write next to their config).
 place() {
   local src="$REPO/$1" dest=$2
   mkdir -p "$(dirname "$dest")"
@@ -79,11 +76,9 @@ do_herdr() {
     warn "open Herdr once (it creates $HERDR), then run: ./install.sh herdr"
     return
   fi
-  # Copied, not linked: Herdr writes its own files (types, jsconfig) into mod folders.
   for mod in "$REPO"/herdr/mods/*/; do
     place "herdr/mods/$(basename "$mod")" "$HERDR/mods/$(basename "$mod")"
   done
-  # Before 2026-11 the mods had no gonnawork- prefix: set those copies aside.
   local old
   for old in gitgraph glass-changes glass-files neon-agents neon-pane neon-tabs ports skills; do
     [[ -d $HERDR/mods/$old && -d $REPO/herdr/mods/gonnawork-$old ]] && backup "$HERDR/mods/$old"
@@ -106,7 +101,6 @@ do_colima() {
 }
 
 do_claude() {
-  # Merges claude/settings.json into ~/.claude/settings.json: deny lists are added, nothing removed.
   mkdir -p "$HOME/.claude"
   [[ -f $HOME/.claude/settings.json ]] && cp "$HOME/.claude/settings.json" "$HOME/.claude/settings.json.backup-$STAMP"
   python3 - "$REPO/claude/settings.json" "$HOME/.claude/settings.json" <<'PY'
@@ -126,18 +120,53 @@ PY
   say "merged Claude Code settings"
 }
 
+do_mods() {
+  if ! command -v claude >/dev/null 2>&1; then
+    warn "Claude Code isn't installed: run ./install.sh brew, then ./install.sh mods"
+    return
+  fi
+  local plugin market installed
+  installed=$(claude plugin list --json </dev/null 2>/dev/null || true)
+  for plugin in "${CLAUDE_MODS[@]}"; do
+    market="claude-$plugin"
+    if [[ $installed == *"\"$plugin@$market\""* ]]; then
+      { claude plugin marketplace update "$market" && claude plugin update "$plugin@$market"; } </dev/null ||
+        warn "could not update the $plugin mod"
+    else
+      claude plugin install "$plugin" --marketplace "GonzaloMB/$market" </dev/null ||
+        warn "could not install the $plugin mod"
+    fi
+  done
+  say "Claude Code mods: open a new session to load them"
+}
+
+recommend_mods() {
+  local answer=""
+  say "recommended Claude Code mods: ${CLAUDE_MODS[*]} (they never call the model)"
+  if [[ -t 0 ]]; then
+    read -r -p "    install them now? [y/N] " answer || answer=""
+  fi
+  if [[ $answer == [yY]* ]]; then
+    do_mods
+  else
+    say "install them any time with: ./install.sh mods"
+  fi
+  say "more than one Claude account? claude-multi: $CLAUDE_MULTI"
+}
+
 check_system
 targets=("$@")
 (( ${#targets[@]} )) || targets=(all)
 for t in "${targets[@]}"; do
   case $t in
-    all)      do_brew; do_dotfiles; do_herdr; do_colima; do_claude ;;
+    all)      do_brew; do_dotfiles; do_herdr; do_colima; do_claude; recommend_mods ;;
     brew)     do_brew ;;
     dotfiles) do_dotfiles ;;
     herdr)    do_herdr ;;
     colima)   do_colima ;;
     claude)   do_claude ;;
-    *)        die "unknown target: $t (all, brew, dotfiles, herdr, colima, claude)" ;;
+    mods)     do_mods ;;
+    *)        die "unknown target: $t ($TARGETS)" ;;
   esac
 done
 say "done. Open a new terminal to load the shell config."
