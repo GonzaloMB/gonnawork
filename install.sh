@@ -6,6 +6,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 HERDR="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 GHOSTTY_DIR="$HOME/Library/Application Support/com.mitchellh.ghostty"
 CLAUDE_MODS=(progress thumbnails paste)
+UNPREFIXED_HERDR_MODS=(gitgraph glass-changes glass-files neon-agents neon-pane neon-tabs ports skills)
 CLAUDE_MULTI="curl -fsSL https://raw.githubusercontent.com/GonzaloMB/claude-multi/main/install.sh | zsh"
 TARGETS="all, brew, dotfiles, herdr, colima, claude, mods"
 
@@ -80,7 +81,7 @@ do_herdr() {
     place "herdr/mods/$(basename "$mod")" "$HERDR/mods/$(basename "$mod")"
   done
   local old
-  for old in gitgraph glass-changes glass-files neon-agents neon-pane neon-tabs ports skills; do
+  for old in "${UNPREFIXED_HERDR_MODS[@]}"; do
     [[ -d $HERDR/mods/$old && -d $REPO/herdr/mods/gonnawork-$old ]] && backup "$HERDR/mods/$old"
   done
   place herdr/themes/gonnawork-neon.json           "$HERDR/themes/gonnawork-neon.json"
@@ -125,19 +126,23 @@ do_mods() {
     warn "Claude Code isn't installed: run ./install.sh brew, then ./install.sh mods"
     return
   fi
-  local plugin market installed
+  local plugin market installed failed=0
   installed=$(claude plugin list --json </dev/null 2>/dev/null || true)
   for plugin in "${CLAUDE_MODS[@]}"; do
     market="claude-$plugin"
     if [[ $installed == *"\"$plugin@$market\""* ]]; then
       { claude plugin marketplace update "$market" && claude plugin update "$plugin@$market"; } </dev/null ||
-        warn "could not update the $plugin mod"
+        { warn "could not update the $plugin mod"; failed=1; }
     else
       claude plugin install "$plugin" --marketplace "GonzaloMB/$market" </dev/null ||
-        warn "could not install the $plugin mod"
+        { warn "could not install the $plugin mod"; failed=1; }
     fi
   done
-  say "Claude Code mods: open a new session to load them"
+  if (( failed )); then
+    warn "not every mod is in place: run ./install.sh mods again"
+  else
+    say "Claude Code mods: open a new session to load them"
+  fi
 }
 
 recommend_mods() {
